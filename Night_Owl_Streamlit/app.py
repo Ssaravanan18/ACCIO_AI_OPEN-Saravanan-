@@ -106,8 +106,16 @@ def main():
         background: #0D1523 !important; color: #F4F7FC !important;
     }
     [data-testid="stSidebar"] { background: #192536 !important; }
-    .block-container { padding: 1.5rem 2.1rem 2.2rem; max-width: 1600px; }
-    @media (max-width: 800px) { .block-container { padding: 1.2rem 0.8rem; } }
+    /* Leave enough room for Streamlit's fixed toolbar and preserve side margins. */
+    .block-container, [data-testid="stMainBlockContainer"] {
+        padding: 4.75rem 2.1rem 2.2rem !important; max-width: 1600px;
+        box-sizing: border-box;
+    }
+    @media (max-width: 800px) {
+        .block-container, [data-testid="stMainBlockContainer"] {
+            padding: 4.75rem 0.8rem 2.2rem !important;
+        }
+    }
     h1,h2,h3,h4,[data-testid="stMarkdownContainer"] p,
     [data-testid="stWidgetLabel"] p,[data-testid="stMarkdownContainer"] li {
         color: #F4F7FC !important;
@@ -126,14 +134,25 @@ def main():
     [data-testid="stExpander"] details { background: #1D2939 !important; }
     [data-testid="stExpander"] summary { color: #F4F7FC !important; }
     div[data-baseweb="select"] > div,
+    [data-testid="stMultiSelect"] [data-baseweb="select"] > div,
     [data-testid="stDateInput"] [data-baseweb="input"],
+    [data-testid="stDateInput"] [data-baseweb="base-input"],
     [data-testid="stTextInput"] [data-baseweb="input"] {
-        background: #1D2939 !important; color: #F4F7FC !important;
+        background-color: #1D2939 !important; color: #F4F7FC !important;
         border-color: #536278 !important;
     }
     [data-baseweb="select"] input, [data-baseweb="select"] span,
-    [data-testid="stDateInput"] input {color: #F4F7FC !important;}
-    [data-baseweb="tag"] {background: #30435C !important; color:#F4F7FC !important;}
+    [data-testid="stDateInput"] input {
+        background-color: transparent !important; color: #F4F7FC !important;
+        caret-color: #F4F7FC !important;
+    }
+    [data-baseweb="select"] input::placeholder,
+    [data-testid="stDateInput"] input::placeholder { color: #B8C5D7 !important; }
+    [data-baseweb="select"] svg, [data-testid="stDateInput"] svg { color: #B8C5D7 !important; }
+    [data-baseweb="tag"], [data-testid="stMultiSelect"] [data-baseweb="tag"] {
+        background: #30435C !important; color:#F4F7FC !important;
+    }
+    [data-testid="stMultiSelect"] [data-baseweb="tag"] span { color: #F4F7FC !important; }
     [data-baseweb="popover"] [role="listbox"] {background: #1D2939 !important; color:#F4F7FC !important;}
     [data-baseweb="popover"] [role="option"] {color:#F4F7FC !important;}
     [data-baseweb="popover"] [role="option"]:hover {background:#30435C !important;}
@@ -176,8 +195,9 @@ def main():
                     '<div class="owl-sub">28 Sep – 22 Nov 2026 · IST</div></div>'
                     , unsafe_allow_html=True)
     with center:
-        cities = st.multiselect("City", CITIES, default=CITIES, key="cities",
-                                placeholder="Select cities")
+        picked_cities = st.multiselect("City (empty = all cities)", CITIES, default=[], key="city_filter",
+                                       placeholder="All cities")
+        cities = picked_cities or CITIES
     with right:
         dates = st.date_input("Order date", value=(START, END), min_value=START, max_value=END, key="dates")
     with st.expander("More filters  ·  Week, hour band, experiment group", expanded=False):
@@ -247,18 +267,21 @@ def main():
             y=alt.Y(y,title=y_title,scale=alt.Scale(zero=False)),
             tooltip=list(frame.columns))
         draw(chart,height)
-    def city_bars(frame,x_field,y_title,fmt=",",height=250,percent=False):
+    def city_bars(frame,x_field,y_title,fmt=",.0f",height=250,percent=False):
         if frame.empty:
             blank()
             return
+        axis = alt.Axis(format=fmt, labelExpr="format(datum.value, '.0f') + '%'" ) if percent else alt.Axis(format=fmt)
         x=alt.X(x_field+":Q",title=y_title,
-                axis=alt.Axis(format=fmt),
+                axis=axis,
                 scale=alt.Scale(domain=[0,100]) if percent else alt.Scale(zero=True))
         chart=alt.Chart(frame).mark_bar(color=ORANGE,cornerRadiusEnd=2).encode(
             x=x,y=alt.Y("City:N",title=None,sort="-x"),
             tooltip=[alt.Tooltip("City:N"),alt.Tooltip(x_field+":Q",format=fmt)])
-        text=alt.Chart(frame).mark_text(align="right",dx=-5,color="#101827",fontSize=11,fontWeight="bold").encode(
-            x=x,y=alt.Y("City:N",sort="-x"),text=alt.Text(x_field+":Q",format=fmt))
+        labels = frame.copy()
+        labels["Display"] = labels[x_field].map(lambda v: f"{v:.2f}%" if percent else f"{v:,.0f}")
+        text=alt.Chart(labels).mark_text(align="right",dx=-5,color="#101827",fontSize=11,fontWeight="bold").encode(
+            x=x,y=alt.Y("City:N",sort="-x"),text=alt.Text("Display:N"))
         draw(chart+text,height)
     def contribution_chart():
         rows=[]
